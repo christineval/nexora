@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { BusinessError } from "@/lib/errors";
 import { nextStatus, type TransactionKind } from "@/lib/workflow";
 import { idSchema, transactionSchema, type TransactionInput } from "@/validations/shared";
-import { orderSchema, type OrderInput } from "@/validations/order.schema";
+import { createOrderSchema, orderSchema, type OrderInput } from "@/validations/order.schema";
 import type { TransactionRow } from "@/types/features";
 import { purchaseCreateSchema } from "@/validations/purchase-create.schema";
 import { createProductInTransaction } from "./inventory.service";
@@ -56,7 +56,7 @@ export async function prepareTransaction(tx: Prisma.TransactionClient, kind: Tra
 export async function createTransaction(kind: TransactionKind, input: unknown, user: CurrentUser) {
   orderAccessWhere(user, kind, true);
   const userId = user.id;
-  const data = kind === "sales" ? orderSchema.parse(input) : purchaseCreateSchema.parse(input);
+  const data = kind === "sales" ? createOrderSchema.parse(input) : purchaseCreateSchema.parse(input);
   if (data.items.some(item => "newProduct" in item && item.newProduct) && !canWrite(user.role, "inventory")) {
     throw new BusinessError("Your role does not allow creating products.", 403);
   }
@@ -76,6 +76,9 @@ export async function createTransaction(kind: TransactionKind, input: unknown, u
       ? await tx.orders.create({ data: { customer_id: partyId, created_by: userId, order_date: date, subtotal: total, tax: 0, total_amount: total, order_items: { create: items } } })
       : await tx.purchase_orders.create({ data: { supplier_id: partyId, created_by: userId, purchase_date: date, total_amount: total, purchase_items: { create: items } } });
     await recordAudit(tx, user, { action: kind === "sales" ? "ORDER_CREATED" : "PURCHASE_CREATED", entity: kind === "sales" ? "ORDER" : "PURCHASE_ORDER", entityId: row.id, after: { ...row, [kind === "sales" ? "order_items" : "purchase_items"]: items } });
+    if (kind === "sales" && "payment" in data && data.payment === "paid") {
+      await applyTransition(tx, kind, row.id, "complete", user);
+    }
     return { id: row.id.toString() };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
@@ -108,31 +111,34 @@ export async function editTransaction(kind: TransactionKind, recordId: string, i
 }
 
 export async function transitionTransaction(kind: TransactionKind, recordId: string, action: string, user: CurrentUser) {
-  const scope = orderAccessWhere(user, kind, true);
+  orderAccessWhere(user, kind, true);
   const id = BigInt(idSchema.parse(recordId));
-  return prisma.$transaction(async tx => {
-    const row = kind === "sales" ? await tx.orders.findUnique({ where: { id, ...scope }, include: { order_items: true } }) : await tx.purchase_orders.findUnique({ where: { id, ...scope }, include: { purchase_items: true } });
-    if (!row) throw new BusinessError("Transaction not found.", 404);
-    const status = nextStatus(kind, row.status, action);
-    if (kind === "purchasing" && action === "complete" && "purchase_date" in row && philippineDate(row.purchase_date.toISOString()) > philippineDate(new Date().toISOString())) throw new BusinessError("A future-dated purchase cannot be received yet.");
-    const changed = kind === "sales"
-      ? await tx.orders.updateMany({ where: { id, ...scope, status: row.status }, data: { status, updated_at: new Date() } })
-      : await tx.purchase_orders.updateMany({ where: { id, ...scope, status: row.status }, data: { status, updated_at: new Date() } });
-    if (changed.count !== 1) throw new BusinessError("Another operation changed this transaction. Refresh and try again.");
-    const auditTransition = () => recordAudit(tx, user, { action: (kind === "sales" ? "ORDER_" : "PURCHASE_") + status, entity: kind === "sales" ? "ORDER" : "PURCHASE_ORDER", entityId: id, before: { status: row.status }, after: { status, total_amount: row.total_amount } });
-    if (action !== "complete") { await auditTransition(); return { id: id.toString(), status }; }
-    const items = "order_items" in row ? row.order_items : row.purchase_items;
-    if (!items.length || row.total_amount.lte(0)) throw new BusinessError("This transaction has no valid positive total.");
-    const itemTotal = items.reduce((sum, item) => {
-      if (item.quantity <= 0 || !item.line_total.equals(item.unit_price.mul(item.quantity))) throw new BusinessError("The order has inconsistent line totals.");
-      return sum.add(item.line_total);
-    }, new Prisma.Decimal(0));
-    const expectedTotal = "tax" in row ? itemTotal.add(row.tax) : itemTotal;
-    if (!expectedTotal.equals(row.total_amount) || ("subtotal" in row && !row.subtotal.equals(itemTotal))) throw new BusinessError("The order total does not match its product lines.");
-    await postTransactionEffects(tx, kind, id, items, row.total_amount, user);
-    await auditTransition();
-    return { id: id.toString(), status };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  return prisma.$transaction(tx => applyTransition(tx, kind, id, action, user), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
+
+async function applyTransition(tx: Prisma.TransactionClient, kind: TransactionKind, id: bigint, action: string, user: CurrentUser) {
+  const scope = orderAccessWhere(user, kind, true);
+  const row = kind === "sales" ? await tx.orders.findUnique({ where: { id, ...scope }, include: { order_items: true } }) : await tx.purchase_orders.findUnique({ where: { id, ...scope }, include: { purchase_items: true } });
+  if (!row) throw new BusinessError("Transaction not found.", 404);
+  const status = nextStatus(kind, row.status, action);
+  if (kind === "purchasing" && action === "complete" && "purchase_date" in row && philippineDate(row.purchase_date.toISOString()) > philippineDate(new Date().toISOString())) throw new BusinessError("A future-dated purchase cannot be received yet.");
+  const changed = kind === "sales"
+    ? await tx.orders.updateMany({ where: { id, ...scope, status: row.status }, data: { status, updated_at: new Date() } })
+    : await tx.purchase_orders.updateMany({ where: { id, ...scope, status: row.status }, data: { status, updated_at: new Date() } });
+  if (changed.count !== 1) throw new BusinessError("Another operation changed this transaction. Refresh and try again.");
+  const auditTransition = () => recordAudit(tx, user, { action: (kind === "sales" ? "ORDER_" : "PURCHASE_") + status, entity: kind === "sales" ? "ORDER" : "PURCHASE_ORDER", entityId: id, before: { status: row.status }, after: { status, total_amount: row.total_amount } });
+  if (action !== "complete") { await auditTransition(); return { id: id.toString(), status }; }
+  const items = "order_items" in row ? row.order_items : row.purchase_items;
+  if (!items.length || row.total_amount.lte(0)) throw new BusinessError("This transaction has no valid positive total.");
+  const itemTotal = items.reduce((sum, item) => {
+    if (item.quantity <= 0 || !item.line_total.equals(item.unit_price.mul(item.quantity))) throw new BusinessError("The order has inconsistent line totals.");
+    return sum.add(item.line_total);
+  }, new Prisma.Decimal(0));
+  const expectedTotal = "tax" in row ? itemTotal.add(row.tax) : itemTotal;
+  if (!expectedTotal.equals(row.total_amount) || ("subtotal" in row && !row.subtotal.equals(itemTotal))) throw new BusinessError("The order total does not match its product lines.");
+  await postTransactionEffects(tx, kind, id, items, row.total_amount, user);
+  await auditTransition();
+  return { id: id.toString(), status };
 }
 
 type StockItem = { product_id: bigint; quantity: number; unit_price: Prisma.Decimal };

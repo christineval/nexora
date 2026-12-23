@@ -2,6 +2,23 @@
 
 Use Supabase for PostgreSQL and a Next.js host such as Vercel for the application. Nexora keeps its existing Prisma queries, bcrypt passwords, session registry and server-side role/ownership checks. This setup does not switch the app to Supabase Auth or browser database access.
 
+## Starting live operations with empty business tables
+
+Keep a backup of the old project. Before switching, stop business writes and compare the deployment's database project reference with the project open in Supabase. Run this read-only query in that project's SQL Editor:
+
+```sql
+SELECT count(*) AS orders,
+       (SELECT count(*) FROM public.order_items) AS product_lines,
+       count(*) FILTER (WHERE NOT EXISTS (
+         SELECT 1 FROM public.order_items i WHERE i.order_id = o.id
+       )) AS orders_without_lines
+FROM public.orders o;
+```
+
+The sales list reads order headers. Deleting lines leaves headers, totals, stock movements and ledger entries in place. Avoid further manual deletion. Purchase payments and audit logs have database protections against deletion.
+
+For a clean launch, follow the fresh project steps below. Skip seeding and importing old data. Create a new admin and recreate any required staff accounts. Switch the production database URL to the new project's runtime connection, redeploy and verify the empty lists while signed in as admin. Guest mode always shows bundled demo data. Keep the old project available for recovery.
+
 ## 1. Create and secure the Supabase project
 
 Create a separate project for staging. Select a region close to your application host and retain the database password privately. Check the project's actual PostgreSQL version before transferring data: the inspected local database is PostgreSQL 18.6, and importing into an older major version requires compatibility testing.
@@ -38,7 +55,7 @@ npm.cmd exec prisma -- migrate status
 npm.cmd run admin:create
 ```
 
-Stop if a command fails. `migrate deploy` should apply both `0_init` and the session-security migration to the fresh Nexora schema. The interactive admin command creates an account in `public.users`, not Supabase Auth. Do not mark `0_init` applied on a fresh Nexora schema: it must actually create the business tables.
+Stop if a command fails. `migrate deploy` should apply all migrations in `prisma/migrations`, starting with `0_init`, to the fresh Nexora schema. The interactive admin command creates an account in `public.users`, not Supabase Auth. Do not mark `0_init` applied on a fresh Nexora schema: it must actually create the business tables.
 
 If Prisma reports an existing nonempty schema, inspect the conflicting objects instead of baselining an unverified target or dropping Supabase-managed objects.
 

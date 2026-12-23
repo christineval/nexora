@@ -2,7 +2,7 @@ import { z } from "zod";
 import { api, checkOrigin, readJson } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { orderSchema } from "@/validations/order.schema";
-const actionSchema = z.discriminatedUnion("action", [z.object({ action: z.enum(["confirm", "complete", "cancel"]) }), orderSchema.safeExtend({ action: z.literal("edit") })]);
+const actionSchema = z.discriminatedUnion("action", [z.object({ action: z.enum(["complete", "cancel"]) }), orderSchema.safeExtend({ action: z.literal("edit") })]);
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return api(request, async () => {
     checkOrigin(request); const user = await requireUser("sales", true); const { transitionTransaction, editTransaction } = await import("@/services/transaction.service");

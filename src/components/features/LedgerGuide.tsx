@@ -2,7 +2,7 @@ export default function LedgerGuide() {
   return <div className="mt-5 space-y-6 text-sm leading-relaxed">
     <p>The ledger is the financial history of your business. Each event creates matching debit and credit entries. Nexora currently supports cash sales and cash payments to suppliers.</p>
     <section className="space-y-2"><h3 className="font-semibold">1. Complete a cash sale</h3>
-      <p>Create a sales order (Pending), choose Confirm order (Confirmed), then choose Complete sale after collecting the full payment (Completed).</p>
+      <p>Choose Paid immediately when creating a fully paid sale. Otherwise, choose Pending payment and then Mark as paid once you receive the full amount.</p>
       <p>For a ₱150 sale of an item costing ₱100, the ledger records:</p>
       <ul className="list-disc space-y-1 pl-5"><li>Debit Cash ₱150: money received.</li><li>Credit Sales Revenue ₱150: income earned from the sale.</li><li>Debit Cost of Goods Sold ₱100: the cost of the item sold.</li><li>Credit Inventory ₱100: the item leaves your stock value.</li></ul>
       <p>Gross profit is ₱50 (₱150 revenue − ₱100 cost), before other expenses. Stock quantities decrease at completion. A zero-cost item produces no cost entry.</p>

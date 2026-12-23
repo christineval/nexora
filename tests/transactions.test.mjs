@@ -146,15 +146,18 @@ test("pending purchase edits preserve the saved line price even when the catalog
 });
 
 function harness({ kind = "sales", stock = 10, failLedger = false, failCostLedger = false, failMovement = false, failGuard = false, failAudit = false } = {}) {
-  const state = { status: kind === "sales" ? "CONFIRMED" : "ORDERED", stock, value: new Prisma.Decimal(stock).mul("0.05"), cost: new Prisma.Decimal("0.05"), movements: [], ledger: [], audit: [] };
+  const state = { created: null, status: kind === "sales" ? "PENDING" : "ORDERED", stock, value: new Prisma.Decimal(stock).mul("0.05"), cost: new Prisma.Decimal("0.05"), movements: [], ledger: [], audit: [] };
   const item = { product_id: 1n, quantity: 3, unit_price: new Prisma.Decimal("0.10"), line_total: new Prisma.Decimal("0.30") };
   const model = {
+    async create({ data }) { state.created = data; state.status = "PENDING"; return { id: 1n, ...data }; },
     async findUnique() { return { id: 1n, status: state.status, total_amount: new Prisma.Decimal("0.30"), ...(kind === "sales" ? { subtotal: new Prisma.Decimal("0.30"), tax: new Prisma.Decimal(0), order_items: [item] } : { purchase_items: [item] }) }; },
     async updateMany({ where, data }) { if (failGuard || state.status !== where.status) return { count: 0 }; state.status = data.status; return { count: 1 }; },
   };
   const tx = { orders: model, purchase_orders: model,
+    customers: { async findUnique() { return { id: 1n, status: "ACTIVE" }; } },
     audit_logs: { async create({ data }) { if (failAudit) throw new Error("Audit write failed"); state.audit.push(data); } },
     products: {
+      async findMany() { return [{ id: 1n, stock_qty: state.stock, selling_price: item.unit_price }]; },
       async updateMany({ where, data }) { if (where.stock_qty.gte !== undefined && state.stock < where.stock_qty.gte) return { count: 0 }; state.stock += data.stock_qty.increment ?? -data.stock_qty.decrement; state.value = data.inventory_value; state.cost = data.unit_cost; return { count: 1 }; },
       async findUnique() { return { name: "Test product", status: "ACTIVE", stock_qty: state.stock, unit_cost: state.cost, inventory_value: state.value }; },
     },
@@ -169,6 +172,25 @@ function harness({ kind = "sales", stock = 10, failLedger = false, failCostLedge
   } };
   return { state, service: loadTs("src/services/transaction.service.ts", { "@/lib/prisma": { prisma } }) };
 }
+test("paid creation completes atomically, pending creation leaves stock and ledger untouched", async () => {
+  const input = { partyId: "1", date: "2026-10-10", items: [{ productId: "1", quantity: 3 }] };
+  for (const payment of ["paid", "pending", undefined]) {
+    const { service, state } = harness();
+    await service.createTransaction("sales", { ...input, payment }, actor);
+    const paid = payment === "paid";
+    assert.equal(state.status, paid ? "COMPLETED" : "PENDING");
+    assert.equal(state.stock, paid ? 7 : 10);
+    assert.equal(state.movements.length, paid ? 1 : 0);
+    assert.equal(state.ledger.length, paid ? 4 : 0);
+    assert.deepEqual(state.audit.map(row => row.action), paid ? ["ORDER_CREATED", "LEDGER_POSTED", "ORDER_COMPLETED"] : ["ORDER_CREATED"]);
+  }
+  const { service, state } = harness({ failCostLedger: true });
+  await assert.rejects(service.createTransaction("sales", { ...input, payment: "partial" }, actor), { name: "ZodError" });
+  await assert.rejects(service.createTransaction("sales", { ...input, payment: "paid" }, actor), /Ledger write failed/);
+  assert.equal(state.created, null);
+  assert.equal(state.stock, 10);
+  assert.deepEqual([...state.movements, ...state.ledger, ...state.audit], []);
+});
 test("completing a sale updates header, positive audit magnitude and balanced cash revenue", async () => {
   const { state, service } = harness();
   await service.transitionTransaction("sales", "1", "complete", actor);

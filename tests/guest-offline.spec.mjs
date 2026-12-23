@@ -25,7 +25,7 @@ test("every guest business module is read-only with both database connections un
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByText(/Guest access is for viewing only/)).toBeVisible();
     await expect(page.getByRole("link", { name: /^(Users|Settings|Audit Log)$/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /^(Add (Product|Customer|Supplier|User)|New Order|New Purchase Order|Adjust Stock|Import Receipt \/ Invoice|Edit |Archive |Restore |Permanently delete|Complete sale|Receive purchase|Record cash payment)/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Add (Product|Customer|Supplier|User)|New Order|New Purchase Order|Adjust Stock|Import Receipt \/ Invoice|Edit |Archive |Restore |Permanently delete|Mark as paid|Receive purchase|Record cash payment)/ })).toHaveCount(0);
     await expect(page.getByText("Unable to load this page")).toHaveCount(0);
   }
   for (const [path, destination] of [["/settings", "/dashboard"], ["/settings/users", "/dashboard"], ["/settings/audit", "/dashboard"], ["/sales/new", "/sales"], ["/purchasing/new", "/purchasing"]]) {

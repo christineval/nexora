@@ -10,17 +10,18 @@ import { formatCurrency } from "@/lib/utils";
 import type { ProductRow } from "@/types/views";
 import type { ContactRow, TransactionRow } from "@/types/features";
 import type { TransactionInput } from "@/validations/shared";
-import { orderSchema, type OrderInput } from "@/validations/order.schema";
+import { createOrderSchema, orderSchema, type OrderInput } from "@/validations/order.schema";
 import { transactionSchema } from "@/validations/shared";
 import { useNotifications } from "@/components/ui/SnackbarProvider";
 import { validationMessages } from "@/lib/validation-errors";
 import { normalizeIdentity } from "@/lib/record-identity";
 
-export default function TransactionForm({ kind, parties, products, saving, onSubmit, initialRow }: { kind: "sales" | "purchasing"; parties: ContactRow[]; products: ProductRow[]; saving: boolean; onSubmit: (data: TransactionInput | OrderInput) => void; initialRow?: TransactionRow }) {
+export default function TransactionForm({ kind, parties, products, saving, onSubmit, initialRow }: { kind: "sales" | "purchasing"; parties: ContactRow[]; products: ProductRow[]; saving: boolean; onSubmit: (data: TransactionInput | (OrderInput & { payment?: "pending" | "paid" })) => void; initialRow?: TransactionRow }) {
   const isGuest = useGuestPreview();
   const { notify } = useNotifications();
   const customerTabsId = useId();
   const [customerMode, setCustomerMode] = useState<"walk-in" | "registered">("registered");
+  const [payment, setPayment] = useState("pending");
   const [walkInName, setWalkInName] = useState("");
   const walkIn = kind === "sales" && customerMode === "walk-in";
   const duplicateCustomer = walkIn && parties.some(party => normalizeIdentity(party.name) === normalizeIdentity(walkInName));
@@ -35,7 +36,7 @@ export default function TransactionForm({ kind, parties, products, saving, onSub
   
   return <form className="mt-5 space-y-5" onSubmit={event => {
     event.preventDefault(); if (isGuest) return; const data = new FormData(event.currentTarget);
-    const result = (kind === "sales" ? orderSchema : transactionSchema).safeParse({ ...(walkIn ? { walkInCustomer: { name: walkInName.trim() } } : { partyId }), date: String(data.get("date")), items: lines.map(line => ({ productId: line.productId, quantity: line.quantity, ...(kind === "purchasing" ? { unitPrice: line.unitPrice } : {}) })) });
+    const result = (kind === "purchasing" ? transactionSchema : initialRow ? orderSchema : createOrderSchema).safeParse({ payment, ...(walkIn ? { walkInCustomer: { name: walkInName.trim() } } : { partyId }), date: String(data.get("date")), items: lines.map(line => ({ productId: line.productId, quantity: line.quantity, ...(kind === "purchasing" ? { unitPrice: line.unitPrice } : {}) })) });
     if (!result.success) { notify(validationMessages(result.error.issues, "Line")[0], "error"); return; }
     if (duplicateCustomer) { notify("A customer with this name already exists. Select Registered Customers to use the existing record.", "error"); return; }
     if (total <= 0 || total > 9999999999.99) { notify("The total must be positive and cannot exceed PHP 9,999,999,999.99.", "error"); return; }
@@ -85,9 +86,14 @@ export default function TransactionForm({ kind, parties, products, saving, onSub
       </div>;
     })}
     {!active.length && <p className="text-sm text-amber-600">Create an active product before entering an order.</p>}
+    {kind === "sales" && !initialRow && <fieldset className="space-y-2 text-sm">
+      <legend className="font-medium">Payment status</legend>
+      <label className="flex items-center gap-2"><input type="radio" name="payment" value="paid" checked={payment === "paid"} onChange={() => setPayment("paid")} />Paid immediately (full cash payment received)</label>
+      <label className="flex items-center gap-2"><input type="radio" name="payment" value="pending" checked={payment === "pending"} onChange={() => setPayment("pending")} />Pending payment</label>
+    </fieldset>}
     <div className="rounded-lg bg-violet-50 p-4 dark:bg-violet-950/30">
-      <p className="text-right font-semibold">Estimated total: {formatCurrency(total)}</p><p className="mt-2 text-xs text-slate-500 dark:text-neutral-400">Prices and totals are calculated again on the server. {kind === "sales" ? "Tax is zero. Stock changes only when a confirmed order is completed." : "Entered purchase costs are saved on this order. Stock and average cost change when it is received; payment is recorded separately."}</p></div>
+      <p className="text-right font-semibold">Estimated total: {formatCurrency(total)}</p><p className="mt-2 text-xs text-slate-500 dark:text-neutral-400">Prices and totals are calculated again on the server. {kind === "sales" ? (payment === "paid" ? "This completes the sale, deducts stock and records cash received." : "Stock is not reserved. Mark as paid before releasing products.") : "Entered purchase costs are saved on this order. Stock and average cost change when it is received; payment is recorded separately."}</p></div>
     
-    <div className="flex justify-end"><button type="submit" disabled={isGuest || saving || duplicateCustomer || !active.length || (walkIn ? !walkInName.trim() : !parties.some(row => row.status === "ACTIVE"))} className={primaryButton}>{saving ? "Saving..." : initialRow ? "Save pending order" : "Create pending " + (kind === "sales" ? "order" : "purchase")}</button></div>
+    <div className="flex justify-end"><button type="submit" disabled={isGuest || saving || duplicateCustomer || !active.length || (walkIn ? !walkInName.trim() : !parties.some(row => row.status === "ACTIVE"))} className={primaryButton}>{saving ? "Saving..." : initialRow ? "Save pending order" : kind === "purchasing" ? "Create pending purchase" : payment === "paid" ? "Complete paid sale" : "Create pending order"}</button></div>
   </fieldset></form>;
 }

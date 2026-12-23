@@ -10,4 +10,4 @@ const colors: Record<string, string> = {
   DEBIT: "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
   CREDIT: "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
 };
-export default function StatusBadge({ value }: { value: string }) { return <span className={"whitespace-nowrap rounded px-2 py-1 text-[10px] font-semibold " + (colors[value] ?? "bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300")}>{value}</span>; }
+export default function StatusBadge({ value, label = value }: { value: string; label?: string }) { return <span className={"whitespace-nowrap rounded px-2 py-1 text-[10px] font-semibold " + (colors[value] ?? "bg-slate-100 text-slate-600 dark:bg-neutral-800 dark:text-neutral-300")}>{label}</span>; }
