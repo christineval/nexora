@@ -12,4 +12,8 @@ export const orderSchema = transactionSchema.omit({ partyId: true }).extend({
   }
 });
 
+export const createOrderSchema = orderSchema.safeExtend({
+  payment: z.enum(["pending", "paid"]).default("pending"),
+});
+
 export type OrderInput = z.infer<typeof orderSchema>;

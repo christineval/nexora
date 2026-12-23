@@ -41,8 +41,6 @@ try {
     for (const action of ["confirm", "complete", "cancel"]) await assert.rejects(service.transitionTransaction("sales", sale.id, action, otherActor), error => error.status === 404);
     assert.equal((await tx.orders.findUnique({ where: { id: BigInt(sale.id) } })).total_amount.toFixed(2), "0.30");
     await service.editTransaction("sales", sale.id, { ...input, items: [{ productId: product.id.toString(), quantity: 2 }] }, actor);
-    await service.transitionTransaction("sales", sale.id, "confirm", actor);
-    await assert.rejects(service.editTransaction("sales", sale.id, input, actor));
     const orderCount = await tx.orders.count();
     const itemCount = await tx.order_items.count();
     await assert.rejects(service.createTransaction("sales", { ...input, items: [{ productId: product.id.toString(), quantity: 100 }] }, actor), /Insufficient stock/);
@@ -58,9 +56,9 @@ try {
     assert.equal(entries.length, 4);
     assert.equal(entries.filter(row => row.entry_type === "DEBIT").reduce((sum, row) => sum.add(row.amount), new Prisma.Decimal(0)).equals(entries.filter(row => row.entry_type === "CREDIT").reduce((sum, row) => sum.add(row.amount), new Prisma.Decimal(0))), true);
     await assert.rejects(service.transitionTransaction("sales", sale.id, "complete", actor));
-    await service.transitionTransaction("sales", failed.id, "confirm", actor);
+    await assert.rejects(service.editTransaction("sales", sale.id, input, actor));
     await assert.rejects(service.transitionTransaction("sales", failed.id, "complete", actor));
-    assert.equal((await tx.orders.findUnique({ where: { id: BigInt(failed.id) } })).status, "CONFIRMED");
+    assert.equal((await tx.orders.findUnique({ where: { id: BigInt(failed.id) } })).status, "PENDING");
     assert.equal(await tx.inventory_movements.count({ where: { reference_id: BigInt(failed.id), reference_type: "ORDER" } }), 0);
     assert.equal(await tx.ledger_entries.count({ where: { reference_id: BigInt(failed.id), reference_type: "ORDER" } }), 0);
     const purchase = await service.createTransaction("purchasing", { ...input, partyId: supplier.id.toString() }, actor);
@@ -82,7 +80,7 @@ try {
     await assert.rejects(adjust.adjustStock({ productId: product.id.toString(), type: "ADJUSTMENT_OUT", quantity: 100 }, actor.id));
     assert.equal((await tx.products.findUnique({ where: { id: product.id } })).stock_qty, 10);
     const audit = await tx.audit_logs.findMany({ where: { actor_id: actor.id, entity_type: "ORDER", entity_id: BigInt(sale.id) }, orderBy: { id: "asc" } });
-    assert.deepEqual(audit.map(row => row.action), ["ORDER_CREATED", "ORDER_UPDATED", "ORDER_CONFIRMED", "ORDER_COMPLETED"]);
+    assert.deepEqual(audit.map(row => row.action), ["ORDER_CREATED", "ORDER_UPDATED", "ORDER_COMPLETED"]);
     assert.equal(audit[0].actor_role, "ADMIN");
     assert.equal(audit[1].before.total_amount, "0.3");
     assert.equal(audit[1].after.total_amount, "0.2");

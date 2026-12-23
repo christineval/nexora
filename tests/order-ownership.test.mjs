@@ -79,7 +79,7 @@ for (const kind of ["sales", "purchasing"]) {
     await service.editTransaction(kind, "1", { ...input, created_by: "2", userId: "2", role: "ADMIN" }, user);
     assert.equal(writes[0].where.created_by, user.id);
     assert.equal(Object.hasOwn(writes[0].data, "created_by"), false);
-    await service.transitionTransaction(kind, "1", "confirm", user);
+    if (kind === "purchasing") await service.transitionTransaction(kind, "1", "confirm", user);
     await service.transitionTransaction(kind, "1", "complete", user);
     assert.equal(writes.find(row => row.model === "movement").data.created_by, user.id);
     await service.transitionTransaction(kind, "2", "cancel", admin);
@@ -99,7 +99,7 @@ for (const kind of ["sales", "purchasing"]) {
       "@/lib/rate-limit": { async limitRequest() {}, RateLimitError: class extends Error {} },
     });
     const response = await route.PATCH(new Request(`https://example.com/api/${path}/2`, {
-      method: "PATCH", headers: { Origin: "https://example.com" }, body: JSON.stringify({ action: "confirm", role: "ADMIN", created_by: "1", userId: "2" }),
+      method: "PATCH", headers: { Origin: "https://example.com" }, body: JSON.stringify({ action: "complete", role: "ADMIN", created_by: "1", userId: "2" }),
     }), { params: Promise.resolve({ id: "2" }) });
     assert.equal(response.status, 404);
     assert.equal(writes.length, 0);

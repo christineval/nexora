@@ -54,11 +54,11 @@ test("validation rejects duplicate lines, invalid dates, quantities and oversize
   for (const id of ["abc", "0", "-1", "", "1.2"]) assert.equal(idSchema.safeParse(id).success, false);
 });
 test("workflow rejects skipped, repeated, cancelled and final transitions", () => {
-  assert.equal(nextStatus("sales", "PENDING", "confirm"), "CONFIRMED");
+  assert.equal(nextStatus("sales", "PENDING", "complete"), "COMPLETED");
   assert.equal(nextStatus("sales", "CONFIRMED", "complete"), "COMPLETED");
   assert.equal(nextStatus("purchasing", "PENDING", "confirm"), "ORDERED");
   assert.equal(nextStatus("purchasing", "ORDERED", "complete"), "RECEIVED");
-  for (const [kind, status, action] of [["sales", "PENDING", "complete"], ["sales", "COMPLETED", "complete"], ["purchasing", "RECEIVED", "cancel"], ["sales", "CANCELLED", "confirm"]]) assert.throws(() => nextStatus(kind, status, action));
+  for (const [kind, status, action] of [["sales", "PENDING", "confirm"], ["purchasing", "PENDING", "complete"], ["sales", "COMPLETED", "complete"], ["purchasing", "RECEIVED", "cancel"], ["sales", "CANCELLED", "confirm"]]) assert.throws(() => nextStatus(kind, status, action));
 });
 test("report filters combine exact status, search and Philippine date boundaries", () => {
   const rows = [{ id: "1", name: "ABC", status: "COMPLETED", timestamp: "2026-10-09T16:00:00Z" }, { id: "2", name: "ABC", status: "PENDING", timestamp: "2026-10-09T15:59:59Z" }];
