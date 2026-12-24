@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import FormLabel from "@/components/ui/FormLabel";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -49,7 +50,7 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-svh grid-rows-[auto_1fr_auto] justify-items-center gap-12 bg-[#f4f5f7] px-10 pt-[30px] pb-6 text-[#171b24] dark:bg-[#101010] dark:text-[#f5f5f5] max-[540px]:gap-8 max-[540px]:px-5 max-[540px]:pt-5 max-[540px]:pb-[22px]">
       <header className="flex w-full items-center justify-between gap-4">
-        <span className="text-xl font-bold tracking-[-0.8px]">Nexora</span>
+        <span className="flex items-center gap-1.5 text-xl font-bold tracking-[-0.8px]"><Image src="/icons/nexora-logo.png" width={44} height={44} alt="" />Nexora</span>
         <ThemeToggle />
       </header>
 

@@ -16,4 +16,35 @@ next-env.d.ts
 .tooling/
 backups/
 public/ocr/
+.agents/skills/impeccable/
+.claude/skills/impeccable/
+.cursor/skills/impeccable/
+.opencode/skills/impeccable/
+.impeccable/
+# Editor-specific settings
+.vscode/
+.idea/
 
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Private certificates and keys
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Database backups
+*.dump
+*.backup
+*.bak
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+
+# Additional testing artifacts
+playwright/.cache/
+blob-report/

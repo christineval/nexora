@@ -52,6 +52,22 @@ test("desktop and drawer navigation preserve the same destinations and active it
   assert.deepEqual(destinations(mobile), destinations(desktop));
   const productLink = mobile.match(/<a\b[^>]*>/g).find((link) => link.includes('href="/inventory/products"'));
   assert.match(productLink, /aria-current="page"/);
+  for (const html of [desktop, mobile]) {
+    assert.match(html, /nexora-logo\.png/);
+    assert.match(html, /solar\.svg#box-bold/);
+    assert.match(html, /solar\.svg#widget-linear/);
+  }
   assert.match(desktop, /aria-label="Main navigation"/);
   assert.match(mobile, /aria-label="Main navigation"/);
+});
+
+test("only the selected theme uses the bold Solar icon", () => {
+  for (const theme of ["light", "dark"]) {
+    const { default: ThemeToggle } = loadTs("src/components/layout/ThemeToggle.tsx", {
+      "@/components/layout/ThemeProvider": { useTheme: () => theme },
+    });
+    const html = renderToStaticMarkup(createElement(ThemeToggle));
+    assert.ok(html.includes("#sun-" + (theme === "light" ? "bold" : "linear")));
+    assert.ok(html.includes("#moon-" + (theme === "dark" ? "bold" : "linear")));
+  }
 });
